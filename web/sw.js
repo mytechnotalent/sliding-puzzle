@@ -9,7 +9,7 @@
  * Caches the whole game on first load so it runs with no network.
  */
 
-const CACHE_NAME = "sliding-puzzle-v4";
+const CACHE_NAME = "sliding-puzzle-v5";
 
 const SHELL_FILES = [
   "./",
@@ -78,20 +78,26 @@ async function cleanup() {
 }
 
 /**
- * Answers a request from the cache, then from the network.
+ * Answers a request from the network, refreshing the cache, then the cache.
  * @param {Request} request The intercepted request.
  * @returns {Promise<Response>} The response to return.
  */
 async function answer(request) {
+  try {
+    const fresh = await fetch(request);
+    if (fresh && fresh.ok) {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.put(request, fresh.clone());
+      return fresh;
+    }
+  } catch (error) {
+    // Offline or unreachable: fall back to the cached copy below.
+  }
   const cached = await caches.match(request);
   if (cached) {
     return cached;
   }
-  try {
-    return await fetch(request);
-  } catch (error) {
-    return caches.match("index.html");
-  }
+  return caches.match("index.html");
 }
 
 self.addEventListener("fetch", (event) => {

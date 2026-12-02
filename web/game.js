@@ -24,6 +24,7 @@ const CREDITS_FILE = "photos/credits.json";
 const SAVE_KEY = "sliding-puzzle-save";
 const SAVE_VERSION = 1;
 const PHOTO_COOKIE = "sliding-puzzle-photo";
+const NUMBER_PHOTO = "numbers";
 const COOKIE_MAX_AGE = 10 * 365 * 24 * 60 * 60;
 
 const boardEl = document.querySelector("#board");
@@ -167,9 +168,10 @@ function createTiles() {
  * @returns {string} The title of the chosen photograph.
  */
 function applyPhoto(file = "") {
-  if (photos.length === 0) {
+  if (photos.length === 0 || file === NUMBER_PHOTO) {
     boardEl.classList.add("numbers");
-    currentPhoto = "";
+    currentPhoto = NUMBER_PHOTO;
+    savePhotoCookie(NUMBER_PHOTO);
     return "Numbered tiles";
   }
   let index = photos.findIndex((photo) => photo.file === file);
@@ -179,12 +181,14 @@ function applyPhoto(file = "") {
       // refresh can never deal a surprise picture.
       index = 0;
     } else {
+      // Only a genuine first visit is allowed to choose a picture.
       index = Math.floor(Math.random() * photos.length);
       if (photos.length > 1 && photos[index].file === currentPhoto) {
         index = (index + 1) % photos.length;
       }
     }
   }
+  boardEl.classList.remove("numbers");
   currentPhoto = photos[index].file;
   const loaded = new Image();
   loaded.src = `photos/${currentPhoto}`;
@@ -376,7 +380,7 @@ function restoreGame(save) {
   }
   gameSolved = save.solved;
   finalElapsed = save.elapsed;
-  const restoredTitle = applyPhoto(save.photo);
+  const restoredTitle = applyPhoto(save.photo || NUMBER_PHOTO);
   currentTitle = save.title || restoredTitle;
   render();
   statusEl.classList.remove("won");
@@ -482,7 +486,8 @@ async function main() {
   });
   const save = loadSave();
   if (!save || !restoreGame(save)) {
-    startGame(save ? save.photo : loadPhotoCookie());
+    const remembered = save ? save.photo || NUMBER_PHOTO : loadPhotoCookie();
+    startGame(remembered);
   }
   await registerOffline();
 }
