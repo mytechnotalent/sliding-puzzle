@@ -9,7 +9,7 @@
  * Caches the whole game on first load so it runs with no network.
  */
 
-const CACHE_NAME = "sliding-puzzle-v3";
+const CACHE_NAME = "sliding-puzzle-v4";
 
 const SHELL_FILES = [
   "./",

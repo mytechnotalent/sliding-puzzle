@@ -9,7 +9,10 @@
  * Loads the Rust compiled WebAssembly module and draws the board. The exact
  * puzzle position, move count, clock, and picture are saved to local storage
  * after every slide and restored when the page is reopened, so a puzzle can
- * be worked on for as long as desired. Only the Shuffle button starts fresh.
+ * be worked on for as long as desired. The picture is also mirrored in a small
+ * cookie because browsers such as Safari can clear local storage, and a new
+ * picture must never appear on a refresh. A fresh puzzle is only dealt the
+ * first time the game is opened or when the NEW button is pressed.
  */
 
 const SIZE = 4;
@@ -20,12 +23,14 @@ const WASM_FILE = "puzzle.wasm";
 const CREDITS_FILE = "photos/credits.json";
 const SAVE_KEY = "sliding-puzzle-save";
 const SAVE_VERSION = 1;
+const PHOTO_COOKIE = "sliding-puzzle-photo";
+const COOKIE_MAX_AGE = 10 * 365 * 24 * 60 * 60;
 
 const boardEl = document.querySelector("#board");
 const movesEl = document.querySelector("#moves");
 const timeEl = document.querySelector("#time");
 const statusEl = document.querySelector("#status");
-const shuffleEl = document.querySelector("#shuffle");
+const newGameEl = document.querySelector("#new-game");
 
 let api = null;
 let tiles = [];
@@ -79,6 +84,49 @@ async function loadPhotos() {
 }
 
 /**
+ * Returns the directory that scopes the photo cookie to this app.
+ * @returns {string} A path that matches the deployed folder or the site root.
+ */
+function photoCookiePath() {
+  const path = window.location.pathname;
+  const lastSlash = path.lastIndexOf("/");
+  return lastSlash > 0 ? path.slice(0, lastSlash + 1) : "/";
+}
+
+/**
+ * Mirrors the chosen photograph into a small, long lived cookie.
+ * @param {string} file The photograph file name to remember.
+ * @returns {void}
+ */
+function savePhotoCookie(file) {
+  try {
+    const value = encodeURIComponent(file);
+    document.cookie = `${PHOTO_COOKIE}=${value}; path=${photoCookiePath()}; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`;
+  } catch (error) {
+    console.warn("could not save photo cookie", error);
+  }
+}
+
+/**
+ * Reads the photograph remembered by the cookie.
+ * @returns {string} The saved file name, or empty when there is none.
+ */
+function loadPhotoCookie() {
+  try {
+    const prefix = `${PHOTO_COOKIE}=`;
+    for (const part of document.cookie.split(";")) {
+      const entry = part.trim();
+      if (entry.startsWith(prefix)) {
+        return decodeURIComponent(entry.slice(prefix.length));
+      }
+    }
+  } catch (error) {
+    console.warn("could not read photo cookie", error);
+  }
+  return "";
+}
+
+/**
  * Positions one tile slice over the shared photograph.
  * @param {HTMLElement} tile The tile element being built.
  * @param {number} value The tile number, one to fifteen.
@@ -115,7 +163,7 @@ function createTiles() {
 
 /**
  * Chooses a photograph and applies it to every tile.
- * @param {string} [file] A saved photo file to reuse, empty for a random pick.
+ * @param {string} [file] A saved photo file to reuse, empty for a first pick.
  * @returns {string} The title of the chosen photograph.
  */
 function applyPhoto(file = "") {
@@ -126,15 +174,22 @@ function applyPhoto(file = "") {
   }
   let index = photos.findIndex((photo) => photo.file === file);
   if (index < 0) {
-    index = Math.floor(Math.random() * photos.length);
-    if (photos.length > 1 && photos[index].file === currentPhoto) {
-      index = (index + 1) % photos.length;
+    if (file) {
+      // A saved picture vanished from the list. Stay deterministic so a
+      // refresh can never deal a surprise picture.
+      index = 0;
+    } else {
+      index = Math.floor(Math.random() * photos.length);
+      if (photos.length > 1 && photos[index].file === currentPhoto) {
+        index = (index + 1) % photos.length;
+      }
     }
   }
   currentPhoto = photos[index].file;
   const loaded = new Image();
   loaded.src = `photos/${currentPhoto}`;
   boardEl.style.setProperty("--photo", `url("photos/${currentPhoto}")`);
+  savePhotoCookie(currentPhoto);
   return photos[index].title || "Untitled";
 }
 
@@ -337,16 +392,17 @@ function restoreGame(save) {
 }
 
 /**
- * Starts a freshly shuffled game with a new picture.
+ * Starts a freshly shuffled game, keeping a saved picture when supplied.
+ * @param {string} [file] A photograph to keep, empty for the NEW button.
  * @returns {void}
  */
-function startGame() {
+function startGame(file = "") {
   currentSeed = Math.floor(Math.random() * 4294967295);
   api.puzzle_new(currentSeed);
   slideHistory = "";
   gameSolved = false;
   finalElapsed = 0;
-  currentTitle = applyPhoto();
+  currentTitle = applyPhoto(file);
   statusEl.classList.remove("won");
   statusEl.textContent = currentTitle;
   render();
@@ -417,7 +473,7 @@ async function main() {
   }
   photos = await loadPhotos();
   boardEl.addEventListener("pointerdown", onBoardTap);
-  shuffleEl.addEventListener("click", startGame);
+  newGameEl.addEventListener("click", () => startGame());
   window.addEventListener("pagehide", saveGame);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
@@ -426,7 +482,7 @@ async function main() {
   });
   const save = loadSave();
   if (!save || !restoreGame(save)) {
-    startGame();
+    startGame(save ? save.photo : loadPhotoCookie());
   }
   await registerOffline();
 }
